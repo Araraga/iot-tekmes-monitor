@@ -31,7 +31,7 @@ const mqttOptions = {
   port: 8883,
   protocol: "mqtts",
   username: "tekmes",
-  password: "sensor suhu",
+  password: "sensorsuhu",
 };
 
 const topic = "tekmes/iot/sensor_data";
