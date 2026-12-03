@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>IoT Monitoring Dashboard - Tekmes</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+      * {
+        box-sizing: border-box;
+        font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+      }
+      body {
+        background-color: #0f172a;
+        color: #f8fafc;
+        margin: 0;
+        padding: 20px;
+      }
+      .container {
+        max-width: 1100px;
+        margin: auto;
+      }
+      .header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 15px;
+        margin-bottom: 25px;
+        border-bottom: 1px solid #334155;
+        padding-bottom: 15px;
+      }
+      .header h1 {
+        margin: 0;
+        font-size: 1.5rem;
+        color: #38bdf8;
+      }
+      .btn-csv {
+        background-color: #10b981;
+        color: white;
+        border: none;
+        padding: 10px 18px;
+        border-radius: 8px;
+        font-weight: bold;
+        cursor: pointer;
+        text-decoration: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        transition: 0.2s;
+      }
+      .btn-csv:hover {
+        background-color: #059669;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 15px;
+        margin-bottom: 25px;
+      }
+      .card {
+        background: #1e293b;
+        padding: 20px;
+        border-radius: 12px;
+        border: 1px solid #334155;
+      }
+      .card-title {
+        font-size: 0.85rem;
+        color: #94a3b8;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+      }
+      .card-value {
+        font-size: 2rem;
+        font-weight: bold;
+        margin-top: 8px;
+        color: #f1f5f9;
+      }
+      .card-sub {
+        font-size: 0.8rem;
+        color: #64748b;
+        margin-top: 5px;
+      }
+      .chart-box {
+        background: #1e293b;
+        padding: 20px;
+        border-radius: 12px;
+        border: 1px solid #334155;
+        margin-bottom: 25px;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        background: #1e293b;
+        border-radius: 12px;
+        overflow: hidden;
+      }
+      th,
+      td {
+        padding: 12px 15px;
+        text-align: left;
+        border-bottom: 1px solid #334155;
+        font-size: 0.9rem;
+      }
+      th {
+        background: #334155;
+        color: #38bdf8;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <div class="header">
+        <div>
+          <h1>Monitoring Sensor IoT (HiveMQ Live)</h1>
+          <small style="color: #94a3b8"
+            >Auto-refresh setiap 3 detik | Sumber: ESP32 Node</small
+          >
+        </div>
+        <a href="/api/export-csv" class="btn-csv">⬇ Download CSV Raw</a>
+      </div>
+
+      <div class="grid">
+        <div class="card">
+          <div class="card-title">Suhu (DHT22)</div>
+          <div class="card-value" id="val-temp">-- °C</div>
+          <div class="card-sub" id="last-update">Menunggu data...</div>
+        </div>
+        <div class="card">
+          <div class="card-title">Kelembapan (DHT22)</div>
+          <div class="card-value" id="val-hum">-- %</div>
+          <div class="card-sub">Relatif Udara</div>
+        </div>
+        <div class="card">
+          <div class="card-title">Kualitas Udara (MQ135)</div>
+          <div class="card-value" id="val-co2">-- PPM</div>
+          <div class="card-sub" id="val-adc">ADC Raw: --</div>
+        </div>
+        <div class="card">
+          <div class="card-title">Intensitas Cahaya</div>
+          <div class="card-value" id="val-light">-- %</div>
+          <div class="card-sub" id="val-light-raw">Status: --</div>
+        </div>
+      </div>
+
+      <div class="chart-box">
+        <canvas id="sensorChart" height="100"></canvas>
+      </div>
+
+      <h3 style="color: #cbd5e1">10 Log Data Terakhir di Database</h3>
+      <div style="overflow-x: auto">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Waktu</th>
+              <th>Suhu (°C)</th>
+              <th>Kelembapan (%)</th>
+              <th>CO2 (PPM)</th>
+              <th>ADC Raw</th>
+              <th>Cahaya (%)</th>
+            </tr>
+          </thead>
+          <tbody id="table-body"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <script>
+      const ctx = document.getElementById("sensorChart").getContext("2d");
+      const sensorChart = new Chart(ctx, {
+        type: "line",
+        data: {
+          labels: [],
+          datasets: [
+            {
+              label: "Suhu (°C)",
+              data: [],
+              borderColor: "#f87171",
+              tension: 0.3,
+            },
+            {
+              label: "Kelembapan (%)",
+              data: [],
+              borderColor: "#38bdf8",
+              tension: 0.3,
+            },
+            {
+              label: "CO2 (PPM)",
+              data: [],
+              borderColor: "#34d399",
+              tension: 0.3,
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          plugins: { legend: { labels: { color: "#f8fafc" } } },
+          scales: {
+            x: { ticks: { color: "#94a3b8" }, grid: { color: "#334155" } },
+            y: { ticks: { color: "#94a3b8" }, grid: { color: "#334155" } },
+          },
+        },
+      });
+
+      async function fetchData() {
+        try {
+          const res = await fetch("/api/latest");
+          const data = await res.json();
+          if (data.length === 0) return;
+
+          const latest = data[data.length - 1];
+          document.getElementById("val-temp").innerText =
+            latest.temperature + " °C";
+          document.getElementById("val-hum").innerText = latest.humidity + " %";
+          document.getElementById("val-co2").innerText =
+            latest.co2_ppm + " PPM";
+          document.getElementById("val-adc").innerText =
+            "ADC Raw: " + latest.adc_raw;
+          document.getElementById("val-light").innerText =
+            latest.light_pct + " %";
+          document.getElementById("val-light-raw").innerText =
+            latest.light_pct > 0 ? "Kondisi: TERANG" : "Kondisi: GELAP";
+          document.getElementById("last-update").innerText =
+            "Update: " + latest.timestamp;
+
+          // Update Grafik
+          sensorChart.data.labels = data.map((d) => d.timestamp.split(" ")[1]);
+          sensorChart.data.datasets[0].data = data.map((d) => d.temperature);
+          sensorChart.data.datasets[1].data = data.map((d) => d.humidity);
+          sensorChart.data.datasets[2].data = data.map((d) => d.co2_ppm);
+          sensorChart.update("none");
+
+          // Update Tabel (10 terakhir dibalik)
+          const tbody = document.getElementById("table-body");
+          tbody.innerHTML = "";
+          data
+            .slice(-10)
+            .reverse()
+            .forEach((row) => {
+              tbody.innerHTML += `
+            <tr>
+              <td>${row.id}</td>
+              <td>${row.timestamp}</td>
+              <td>${row.temperature}</td>
+              <td>${row.humidity}</td>
+              <td>${row.co2_ppm}</td>
+              <td>${row.adc_raw}</td>
+              <td>${row.light_pct}%</td>
+            </tr>
+          `;
+            });
+        } catch (err) {
+          console.error("Gagal mengambil data:", err);
+        }
+      }
+
+      fetchData();
+      setInterval(fetchData, 3000);
+    </script>
+  </body>
+</html>
